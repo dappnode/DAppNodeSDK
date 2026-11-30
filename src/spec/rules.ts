@@ -45,11 +45,19 @@ export const specRules = {
   },
   "SPEC-M10": {
     title: "Manifest service references exist in compose",
-    why: "mainService, chain, backup and global-env service references must resolve after root and variant files are merged."
+    why: "mainService, chain, backup, global-env and node service references must resolve after root and variant files are merged."
   },
   "SPEC-M11": {
     title: "Global environment names match the runtime catalogue",
     why: "DAPPMANAGER prefixes short global-env names at install; unknown or already-prefixed names cannot be injected."
+  },
+  "SPEC-M12": {
+    title: "Node declarations are complete",
+    why: "DAPPMANAGER matches a node by role, network and probe kind, calls it on the declared ports and reads its status report from the declared source; an incomplete entry gets no status."
+  },
+  "SPEC-M13": {
+    title: "Node declarations contain no addresses",
+    why: "DAPPMANAGER decides which address to call from the package and service; a URL or hostname in the manifest is never used and goes stale."
   },
   // Templates (multi-variant packages)
   "SPEC-T01": {
