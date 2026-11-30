@@ -12,13 +12,14 @@ import {
   checkManifestReferences,
   manifestFieldIsDefined
 } from "./manifestReferences.js";
+import { checkNodes } from "./nodes.js";
 
 const manifestFileName = "dappnode_package.json";
 const packageNamePattern =
   /^[a-z0-9]+(-[a-z0-9]+)*\.(dnp|public)\.dappnode\.eth$/;
 const variantNamePattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** Supported by DAPPMANAGER but not yet in the published manifest schema. */
-const knownUnreleasedManifestFields = ["upnpDisable"];
+const knownUnreleasedManifestFields = ["upnpDisable", "nodes"];
 /** Single release files that are copied (not merged) from the root or the variant. */
 const singleCopiedReleaseFiles = [
   "avatar",
@@ -425,6 +426,20 @@ export function checkPackageSpec({
         }`,
         manifestFileIn(dir)
       );
+    }
+
+    for (const finding of checkNodes(sourceManifest, compose, {
+      inTemplate: isTemplate
+    })) {
+      // A missing network belongs in the package's own manifest (the variant, in a template).
+      const dir = finding.fixInVariant
+        ? manifestDirs[manifestDirs.length - 1]
+        : manifestOrigin(m => manifestFieldIsDefined(m, finding.field));
+      const checked =
+        pkg.variant && (finding.perVariant || dir !== rootDir)
+          ? ` Checked for variant "${pkg.variant}".`
+          : "";
+      add(finding.rule, `${finding.message}${checked}`, manifestFileIn(dir));
     }
 
     const services = Object.keys(compose.services || {});

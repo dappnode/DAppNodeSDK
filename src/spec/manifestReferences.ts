@@ -1,4 +1,5 @@
 import { Compose, GLOBAL_ENVS, Manifest } from "@dappnode/types";
+import { getManifestNodes, nodeField } from "./nodes.js";
 
 interface ManifestReferenceFinding {
   rule: "SPEC-M10" | "SPEC-M11";
@@ -38,6 +39,20 @@ export function checkManifestReferences(
       checkService(`backup[${i}].service`, entry?.service)
     );
 
+  for (const [service, node] of Object.entries(
+    getManifestNodes(manifest) || {}
+  )) {
+    const field = nodeField(service);
+    if (!services.has(service))
+      findings.push({
+        rule: "SPEC-M10",
+        field,
+        message: `${field} declares a node for service "${service}", which is not in the compose.`
+      });
+    if (node && typeof node === "object" && "validatorService" in node)
+      checkService(`${field}.validatorService`, node.validatorService);
+  }
+
   if (Array.isArray(manifest.globalEnvs))
     manifest.globalEnvs.forEach((entry, i) => {
       if (Array.isArray(entry?.services))
@@ -72,7 +87,11 @@ export function manifestFieldIsDefined(
   field: string
 ): boolean {
   let value: unknown = manifest;
-  for (const key of field.replace(/\[(\d+)\]/g, ".$1").split(".")) {
+  // Paths such as backup[0].service or nodes["bind.dnp.dappnode.eth"].role
+  const keys = [
+    ...field.matchAll(/([^.[\]]+)|\[(\d+)\]|\[("(?:[^"\\]|\\.)*")\]/g)
+  ].map(([, name, index, quoted]) => name ?? index ?? JSON.parse(quoted));
+  for (const key of keys) {
     if (
       value === null ||
       typeof value !== "object" ||
