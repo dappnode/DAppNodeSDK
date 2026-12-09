@@ -12,13 +12,13 @@ describe("Github.commentToPr - create path is awaited", () => {
   const originalToken = process.env.GITHUB_TOKEN;
   let github: Github;
   let createCommentCalls: number;
-  let createCommentDelayMs: number;
+  let createCommentResolved: boolean;
   let listCommentsCalls: number;
 
   beforeEach(() => {
     process.env.GITHUB_TOKEN = "test-token";
     createCommentCalls = 0;
-    createCommentDelayMs = 25;
+    createCommentResolved = false;
     listCommentsCalls = 0;
 
     github = new Github({ owner: "acme", repo: "widget" });
@@ -33,9 +33,9 @@ describe("Github.commentToPr - create path is awaited", () => {
           createComment: async (args: unknown) => {
             createCommentCalls += 1;
             // Simulate a slow request. If `commentToPr` did NOT await the
-            // call, the assertion below would observe a dangling, un-awaited
-            // promise and the test would flake.
-            await new Promise(resolve => setTimeout(resolve, createCommentDelayMs));
+            // call, it would return before this flag is set.
+            await new Promise(resolve => setTimeout(resolve, 25));
+            createCommentResolved = true;
             return { data: { id: 1, body: (args as { body: string }).body } };
           },
           updateComment: async () => ({ data: { id: 1 } })
@@ -54,18 +54,16 @@ describe("Github.commentToPr - create path is awaited", () => {
 
   it("awaits createCommentInPr on the create path", async () => {
     const body = "hello <!-- dappnode-build-comment:v1 -->";
-    const start = Date.now();
     await github.commentToPr({
       number: 7,
       body,
       isTargetComment: () => false
     });
-    const elapsed = Date.now() - start;
 
     expect(listCommentsCalls).to.equal(1);
     expect(createCommentCalls).to.equal(1);
-    // If the call is not awaited, the elapsed time will be far below the
-    // simulated request delay.
-    expect(elapsed).to.be.gte(createCommentDelayMs);
+    // Checked with a flag, not elapsed time: a timer can fire a millisecond
+    // before `Date.now()` shows the full delay.
+    expect(createCommentResolved).to.equal(true);
   });
 });
