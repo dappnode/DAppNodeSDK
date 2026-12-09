@@ -9,6 +9,7 @@ import { getDockerVersion } from "../../utils/getDockerVersion.js";
 import { Architecture, Compose, Manifest } from "@dappnode/types";
 import { tmpComposeFileName } from "../../params.js";
 import { writeTmpCompose } from "./writeTmpCompose.js";
+import { ensureArm64Emulation } from "./ensureArm64Emulation.js";
 import path from "path";
 
 const minimumDockerVersion = "19.3.0";
@@ -69,26 +70,7 @@ export function buildWithBuildx({
 
         switch (architecture) {
           case "linux/arm64":
-            await shell([
-              "docker",
-              "run",
-              "--privileged",
-              "--rm",
-              "tonistiigi/binfmt",
-              "--uninstall",
-              "qemu-*"
-            ]);
-            await shell([
-              "docker",
-              "run",
-              "--privileged",
-              "--rm",
-              "tonistiigi/binfmt",
-              "--install",
-              "all"
-            ]);
-            // Make sure QEMU is enabled
-            // `cat /proc/sys/fs/binfmt_misc/qemu-aarch64`
+            await ensureArm64Emulation();
             break;
         }
 
