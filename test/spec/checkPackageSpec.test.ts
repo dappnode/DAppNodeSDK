@@ -483,6 +483,203 @@ describe("package spec checks", function () {
     ).to.equal(true);
   });
 
+  describe("node declarations", () => {
+    const rethNode = {
+      role: "execution",
+      probe: { kind: "ethereum-execution", rpcPort: 8545, enginePort: 8551 },
+      report: "healthcheck"
+    };
+    const healthcheck = {
+      test: ["CMD", "/usr/local/bin/node-status"],
+      interval: "30s",
+      timeout: "10s",
+      retries: 3,
+      start_period: "60s"
+    };
+    const writeTemplate = (
+      rootNodes: object,
+      variants: Record<string, object | undefined>,
+      services: object = { reth: { image: "reth:1.0.0", healthcheck } }
+    ) => {
+      write("dappnode_package.json", { nodes: rootNodes });
+      write("docker-compose.yml", yaml.dump({ services }));
+      for (const [variant, nodes] of Object.entries(variants)) {
+        write(`package_variants/${variant}/dappnode_package.json`, {
+          name: `reth-${variant}.dnp.dappnode.eth`,
+          version: "0.1.0",
+          ...(nodes ? { nodes } : {})
+        });
+        write(
+          `package_variants/${variant}/docker-compose.yml`,
+          yaml.dump({ services: { reth: {} } })
+        );
+      }
+    };
+
+    it("accepts a root declaration completed by each variant's network, and unknown values", () => {
+      writeTemplate(
+        {
+          reth: rethNode,
+          // Values outside today's contract are allowed: the contract only grows.
+          sidecar: {
+            role: "indexer",
+            probe: { kind: "bitcoin-core" },
+            report: { http: { port: 8080, path: "/status.json" } }
+          }
+        },
+        {
+          mainnet: {
+            reth: { network: "mainnet" },
+            sidecar: { network: "mainnet" }
+          },
+          hoodi: { reth: { network: "hoodi" }, sidecar: { network: "hoodi" } }
+        },
+        {
+          reth: { image: "reth:1.0.0", healthcheck },
+          sidecar: { image: "sidecar:1.0.0" }
+        }
+      );
+      // No SPEC-M07 either, although the installed manifest schema predates the field.
+      expect(check(dir)).to.deep.equal([]);
+    });
+
+    it("reports a variant that leaves the network out in that variant's manifest", () => {
+      writeTemplate(
+        { reth: rethNode },
+        { mainnet: { reth: { network: "mainnet" } }, hoodi: undefined }
+      );
+      const findings = check(dir);
+      expect(findings).to.have.length(1);
+      expect(findings[0].rule).to.equal("SPEC-M12");
+      expect(findings[0].message)
+        .to.include("nodes.reth has no network")
+        .and.include('variant "hoodi"');
+      expect(findings[0].file).to.equal(
+        path.join(dir, "package_variants/hoodi/dappnode_package.json")
+      );
+    });
+
+    it("reports incomplete declarations and unknown services once, in the root", () => {
+      writeTemplate(
+        {
+          reth: {
+            ...rethNode,
+            probe: { kind: "ethereum-execution", rpcPort: "8545" }
+          },
+          beacon: {
+            role: "consensus",
+            probe: { kind: "ethereum-beacon" },
+            validatorService: "validator"
+          },
+          status: { probe: { kind: "status-report" } },
+          ghost: {
+            role: "node",
+            probe: { kind: "status-report" },
+            report: "healthcheck"
+          },
+          broken: "reth"
+        },
+        {
+          mainnet: {
+            reth: { network: "mainnet" },
+            beacon: { network: "mainnet" },
+            status: { network: "mainnet" },
+            ghost: { network: "mainnet" },
+            broken: undefined
+          },
+          hoodi: {
+            reth: { network: "hoodi" },
+            beacon: { network: "hoodi" },
+            status: { network: "hoodi" },
+            ghost: { network: "hoodi" }
+          }
+        },
+        {
+          reth: { image: "reth:1.0.0" },
+          beacon: { image: "beacon:1.0.0" },
+          status: { image: "status:1.0.0" },
+          broken: { image: "broken:1.0.0" }
+        }
+      );
+      const findings = check(dir);
+      const messages = (rule: string) =>
+        findings.filter(f => f.rule === rule).map(f => f.message);
+      expect(rulesOf(findings)).to.deep.equal(["SPEC-M10", "SPEC-M12"]);
+      expect(messages("SPEC-M10")).to.have.length(4);
+      expect(messages("SPEC-M10").join("\n"))
+        .to.include('nodes.ghost declares a node for service "ghost"')
+        .and.include(
+          'nodes.beacon.validatorService refers to service "validator"'
+        );
+      expect(messages("SPEC-M12")).to.have.members([
+        "nodes.reth.probe has no valid rpcPort or enginePort; ethereum-execution nodes declare rpcPort and enginePort as port numbers.",
+        "nodes.beacon.probe has no valid apiPort; ethereum-beacon nodes declare apiPort as port numbers.",
+        "nodes.status.role must be a string: execution, consensus, node, validator.",
+        'nodes.status uses probe kind status-report but has no report; set "report": "healthcheck".',
+        'nodes.reth reports through its healthcheck, but service "reth" defines no healthcheck in the compose. Checked for variant "mainnet".',
+        'nodes.reth reports through its healthcheck, but service "reth" defines no healthcheck in the compose. Checked for variant "hoodi".',
+        "nodes.broken must be an object with role, probe and network."
+      ]);
+      // Values inherited from the root are reported in the root manifest.
+      expect(
+        findings
+          .filter(f => f.rule === "SPEC-M12")
+          .every(f => f.file === path.join(dir, "dappnode_package.json"))
+      ).to.equal(true);
+    });
+
+    it("reports hostnames and URLs, and keys named like an address", () => {
+      write("dappnode_package.json", {
+        name: "reth.dnp.dappnode.eth",
+        version: "0.1.0",
+        nodes: {
+          reth: {
+            ...rethNode,
+            network: "mainnet",
+            probe: { ...rethNode.probe, rpcUrl: "http://reth:8545" },
+            requires: [
+              { network: "mainnet", role: "consensus", host: "beacon" }
+            ],
+            report: "http://reth.reth.dappnode:8080/status"
+          },
+          "bind.dnp.dappnode.eth": {
+            role: "node",
+            network: "localhost:8545",
+            probe: { kind: "status-report", beaconEndpoint: "x" },
+            report: { http: { port: 80, path: "//example.com/status" } }
+          },
+          other: {
+            role: "node",
+            network: "geth.dappnode",
+            probe: { kind: "status-report" },
+            report: { http: { port: 80, path: "/status" } }
+          }
+        }
+      });
+      write(
+        "docker-compose.yml",
+        yaml.dump({
+          services: {
+            reth: { image: "reth:1.0.0", healthcheck },
+            "bind.dnp.dappnode.eth": { image: "bind:1.0.0" },
+            other: { image: "other:1.0.0" }
+          }
+        })
+      );
+      const findings = check(dir);
+      expect(rulesOf(findings)).to.deep.equal(["SPEC-M13"]);
+      expect(findings.map(f => f.message.split(" ")[0])).to.have.members([
+        "nodes.reth.probe.rpcUrl",
+        "nodes.reth.requires[0].host",
+        "nodes.reth.report",
+        'nodes["bind.dnp.dappnode.eth"].network',
+        'nodes["bind.dnp.dappnode.eth"].probe.beaconEndpoint',
+        'nodes["bind.dnp.dappnode.eth"].report.http.path',
+        "nodes.other.network"
+      ]);
+    });
+  });
+
   it("lets core packages keep container_name, which the installer relies on", () => {
     write("dappnode_package.json", {
       name: "bind.dnp.dappnode.eth",
