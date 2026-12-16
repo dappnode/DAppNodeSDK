@@ -3,6 +3,7 @@ import { uploadTimeout } from "../utils/uploadTimeout.js";
 import FormData from "form-data";
 import { PassThrough } from "stream";
 import { normalizeIpfsProvider } from "./ipfsProvider.js";
+import { directoryAddSearchParams } from "./directoryAddSearchParams.js";
 
 /**
  * Streams a list of file download urls, uploading them to IPFS as a directory
@@ -36,6 +37,7 @@ export async function ipfsAddDirFromUrls(
     prefixUrl: normalizeIpfsProvider(ipfsProvider),
     url: "api/v0/add",
     method: "POST",
+    searchParams: directoryAddSearchParams,
     headers: form.getHeaders(),
     body,
     timeout: uploadTimeout,

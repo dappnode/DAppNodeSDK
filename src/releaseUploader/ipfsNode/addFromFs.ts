@@ -1,7 +1,9 @@
+import fs from "fs";
 import { got } from "got";
 import { uploadTimeout } from "../utils/uploadTimeout.js";
 import { normalizeIpfsProvider } from "./ipfsProvider.js";
 import { getFormDataFileUpload } from "../utils/formDataFileUpload.js";
+import { directoryAddSearchParams } from "./directoryAddSearchParams.js";
 
 /**
  * Uploads a directory or file from the fs
@@ -18,6 +20,7 @@ export async function ipfsAddFromFs(
 ): Promise<string> {
   // Create form and append all files recursively
   const form = getFormDataFileUpload(dirOrFilePath);
+  const isDirectory = fs.lstatSync(dirOrFilePath).isDirectory();
 
   // Parse the ipfsProvider the a full base apiUrl
   let lastPercent = -1;
@@ -26,6 +29,7 @@ export async function ipfsAddFromFs(
     prefixUrl: apiUrl,
     url: "api/v0/add",
     method: "POST",
+    searchParams: isDirectory ? directoryAddSearchParams : undefined,
     headers: form.getHeaders(),
     body: form,
     timeout: uploadTimeout,
